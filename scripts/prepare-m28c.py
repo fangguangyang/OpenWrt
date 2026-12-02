@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Verify QModem support and prepare the M28C ext4 SD image."""
+"""Verify QModem support and prepare the M28C ext4 SD image and fan curve."""
 import argparse
 import json
 from pathlib import Path
 import re
 import shutil
+
+from m28c_fan import patch_kernel_fit
 
 
 def verify_qmodem(builder):
@@ -27,6 +29,11 @@ def verify_qmodem(builder):
 
 def prepare(builder):
     verify_qmodem(builder)
+    kernels = list(builder.glob('build_dir/target-*/linux-rockchip_armv8/widora_mangopi-m28c-kernel.bin'))
+    if len(kernels) != 1:
+        raise ValueError('Expected one M28C kernel FIT in the official ImageBuilder')
+    patch_kernel_fit(kernels[0])
+
     # make_ext4fs emits bitmap padding and resize-inode metadata that do not
     # survive a large growth cleanly with e2fsprogs. Generate this SD root with
     # the ImageBuilder's own e2fsprogs, then check it before packaging.

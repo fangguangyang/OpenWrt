@@ -5,16 +5,68 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
+import zlib
 
 spec = importlib.util.spec_from_file_location("release", Path(__file__).resolve().parents[1] / "scripts/release.py")
 release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
+
+
+def fit_fixture(temperatures=(45000, 55000, 65000, 75000), minimum_pwm=0, period=1000000, hysteresis=2000):
+    def words(*values):
+        return struct.pack(f'>{len(values)}I', *values)
+
+    def padded(data):
+        return data + bytes(-len(data) % 4)
+
+    def fdt(tree):
+        strings = bytearray()
+
+        def node(name, contents):
+            data = words(1) + padded(name.encode() + b'\0')
+            for key, value in contents.items():
+                if isinstance(value, dict):
+                    data += node(key, value)
+                else:
+                    data += words(3, len(value), len(strings)) + padded(value)
+                    strings.extend(key.encode() + b'\0')
+            return data + words(2)
+
+        data = node('', tree) + words(9)
+        return words(0xd00dfeed, 56 + len(data) + len(strings), 56, 56 + len(data), 40,
+                     17, 16, 0, len(strings), len(data)) + bytes(16) + data + strings
+
+    trips = {'soc-crit': {'temperature': words(95000), 'hysteresis': words(2000), 'type': b'critical\0'}}
+    maps = {}
+    for stage, (name, temp) in enumerate(zip(('passive', 'active', 'warm', 'hot'), temperatures), start=1):
+        trips[f'trip-cpu-{name}'] = {
+            'type': b'active\0', 'phandle': words(stage), 'temperature': words(temp), 'hysteresis': words(hysteresis),
+        }
+        maps[f'map-cpu-{name}'] = {'trip': words(stage), 'cooling-device': words(5, stage - 1, stage)}
+    dtb = fdt({
+        'compatible': b'widora,mangopi-m28c\0',
+        'pwm-fan': {'compatible': b'pwm-fan\0', 'phandle': words(5),
+                    'cooling-levels': words(minimum_pwm, 100, 150, 200, 255), 'pwms': words(6, 0, period, 0)},
+        'thermal-zones': {'soc-thermal': {'trips': trips, 'cooling-maps': maps}},
+    })
+    return fdt({
+        'configurations': {'default': b'config-1\0', 'config-1': {'fdt': b'fdt-1\0'}},
+        'images': {
+            'kernel-1': {'data': b'unchanged'},
+            'fdt-1': {
+                'type': b'flat_dt\0', 'compression': b'none\0', 'data': dtb,
+                'hash-1': {'algo': b'crc32\0', 'value': words(zlib.crc32(dtb))},
+                'hash-2': {'algo': b'sha1\0', 'value': hashlib.sha1(dtb).digest()},
+            },
+        },
+    })
 
 
 class ReleaseTests(unittest.TestCase):
@@ -185,12 +237,14 @@ class PublishedFeedTests(unittest.TestCase):
                 downloads.mkdir(parents=True)
                 archive = downloads / "imagebuilder.tar.gz"
                 entries = {".config": "", "repositories": "https://example.org/packages.adb\n"}
+                kernel = "build_dir/target-test/linux-rockchip_armv8/widora_mangopi-m28c-kernel.bin"
                 if device == "m28c":
                     image_root = "build_dir/target-test/root-rockchip/"
                     for name in ("usr/share/luci/menu.d/luci-app-qmodem-next.json", "etc/config/qmodem", "usr/bin/modem_scand",
                                  "etc/init.d/qmodem_init", "etc/init.d/qmodem_network"):
                         entries[image_root + name] = ""
                     entries.update({
+                        kernel: fit_fixture(minimum_pwm=50),
                         "scripts/.fixture": "",
                         "include/image.mk": "define Image/mkfs/ext4\n\tfixture\nendef\n",
                         image_root + "usr/share/qmodem/modem_support.json": json.dumps({
@@ -203,7 +257,7 @@ class PublishedFeedTests(unittest.TestCase):
                     })
                 with tarfile.open(archive, "w:gz") as bundle:
                     for name, text in entries.items():
-                        data = text.encode()
+                        data = text.encode() if isinstance(text, str) else text
                         member = tarfile.TarInfo("builder/" + name)
                         member.size = len(data)
                         bundle.addfile(member, io.BytesIO(data))
@@ -250,6 +304,9 @@ fi
                 for service in ("openclash", "smartdns", "miniupnpd"):
                     self.assertNotIn(service, options["DISABLED_SERVICES"].split())
                 files = Path(options["FILES"])
+                if device == "m28c":
+                    self.assertEqual((files.parent / kernel).read_bytes(),
+                                     fit_fixture((55000, 60000, 65000, 70000), period=50000, hysteresis=0))
                 self.assertEqual((files / "etc/uci-defaults/94-upnp").is_file(), device == "amd64")
                 self.assertFalse((files / "etc/adguardhome/adguardhome.yaml").exists())
                 smartdns = (files / "etc/config/smartdns").read_text()

@@ -1,0 +1,40 @@
+'use strict';
+
+import { glob, readfile } from 'fs';
+
+function read_number(devices, name_file, name, value_file) {
+    for (let path in glob(devices)) {
+        if (trim(readfile(`${path}/${name_file}`) ?? '') != name)
+            continue;
+        let raw = trim(readfile(`${path}/${value_file}`) ?? '');
+        if (match(raw, /^-?[0-9]+$/))
+            return int(raw, 10);
+    }
+    return null;
+}
+
+function fan_stage(pwm) {
+    let levels = readfile('/sys/firmware/devicetree/base/pwm-fan/cooling-levels');
+    if (pwm == null || length(levels) % 4)
+        return null;
+    for (let offset = 0; offset < length(levels); offset += 4) {
+        // Each cooling level is an unsigned big-endian 32-bit device tree cell.
+        let level = (ord(levels, offset) << 24) | (ord(levels, offset + 1) << 16)
+                  | (ord(levels, offset + 2) << 8) | ord(levels, offset + 3);
+        if (level == pwm)
+            return offset / 4;
+    }
+    return null;
+}
+
+return { 'm28c.fan': {
+    status: {
+        call: function() {
+            let temperature = read_number('/sys/class/thermal/thermal_zone*', 'type', 'soc-thermal', 'temp');
+            let pwm = read_number('/sys/class/hwmon/hwmon*', 'name', 'pwmfan', 'pwm1');
+            if (pwm < 0 || pwm > 255)
+                pwm = null;
+            return { temperature, pwm, stage: fan_stage(pwm) };
+        }
+    }
+} };

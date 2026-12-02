@@ -1,0 +1,10 @@
+{
+    "m28c-fan-status": {
+        "description": "Read the M28C temperature and PWM fan status",
+        "read": {
+            "ubus": {
+                "m28c.fan": [ "status" ]
+            }
+        }
+    }
+}

@@ -36,6 +36,7 @@
 
 - 软件清单位于 `profiles/common.packages` 和 `profiles/<设备>/packages`。首次启动配置、服务及热插拔脚本位于各 profile 的 `files/` 目录。
 - 两种固件都使用 Argon、简体中文和上海时区。M28C 的 LAN 地址为 `192.168.70.1`，集成 AIC8800 Wi-Fi、PWM 风扇和 QModem。
+- M28C 风扇使用 20 kHz PWM，低于 55°C 停转，达到 55 / 60 / 65 / 70°C 时分别设为 100 / 150 / 200 / 255。升温和降温使用相同的档位阈值。构建时将这些设置写入 M28C 的启动设备树，由 ImmortalWrt 内核温控调速。LuCI 的「状态 → 风扇状态」每 2 秒刷新 SoC 温度、PWM 占空比和当前档位。
 - M28C Wi-Fi 默认启用，按实际 radio 的 band 命名为 `Widora_5G` / `Widora_2.4G`，密码为 `password123`；可在 `profiles/m28c/files/usr/sbin/m28c-wifi-defaults` 修改。支持驱动延迟加载，不假定存在两张 radio；初始化标记可防止后续开机覆盖手工 Wi-Fi 设置。
 - amd64 保留 LAN `192.168.30.13` / 网关 `192.168.30.11`，使用 Argon 主题，默认安装 VMware 的 `open-vm-tools`。PVE/KVM 用户可在 `profiles/amd64/packages` 中将其替换为 `qemu-ga`；两者都安装 `/sbin/shutdown`，必须二选一。amd64 还配置了 ZTE 光猫每三小时校时，目标为 `192.168.1.1`。在路由器上把光猫的 Telnet 密码保存到 `/root/.zte-modem-password` 并将文件权限设为 `600`，任务才会连接光猫。
 - 两种固件默认启动 SmartDNS 和 OpenClash。LAN 客户端的 DNS 请求先到 dnsmasq（53），再转发到 OpenClash（7874）。OpenClash 使用 SmartDNS 的 6053 端口作为国内主上游，6553 端口作为海外备用上游。dnsmasq 继续提供 DHCP 和本地域名解析。初始配置 `SubConfig.yaml` 的代理策略组使用 DIRECT，导入实际订阅后可配置代理节点。
