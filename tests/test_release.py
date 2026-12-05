@@ -247,6 +247,12 @@ class PublishedFeedTests(unittest.TestCase):
                         kernel: fit_fixture(minimum_pwm=50),
                         "scripts/.fixture": "",
                         "include/image.mk": "define Image/mkfs/ext4\n\tfixture\nendef\n",
+                        image_root + "usr/share/qmodem/modem_dial.sh": (
+                            '46003|46005|46011) apn="ctnet" ;;\nAT+CGAUTH=$pdp_index,0\n'
+                        ),
+                        image_root + "usr/share/qmodem/vendor/fibocom.sh": (
+                            'echo "17,6,3,$bands_str"\n'
+                        ),
                         image_root + "usr/share/qmodem/modem_support.json": json.dumps({
                             "modem_support": {
                                 "usb": {"fm350-gl": {"modes": ["rndis"], "pdp_index": "0"}},

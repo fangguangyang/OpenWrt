@@ -142,13 +142,58 @@ esac
 
 
 class QModemVerificationTests(unittest.TestCase):
-    def test_missing_qmodem_fails_before_preparing_the_image(self):
+    def _load_prepare(self):
         spec = importlib.util.spec_from_file_location('prepare_m28c', ROOT / 'scripts/prepare-m28c.py')
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
+        return module
+
+    def _populate_root(self, base, dial_text, fibocom_text):
+        root = base / 'build_dir/target-aarch64/root-rockchip'
+        files = {
+            'usr/share/qmodem/modem_support.json': (
+                '{"modem_support":{"usb":{"fm350-gl":{"modes":["rndis"],"pdp_index":"0"}},'
+                '"device":{"fibocom":{"mediatek":{"vendor_id":["0e8d"],"product_id":["7126","7127"]}}}}}'
+            ),
+            'usr/share/luci/menu.d/luci-app-qmodem-next.json': '{}',
+            'etc/config/qmodem': '',
+            'usr/bin/modem_scand': '',
+            'etc/init.d/qmodem_init': '',
+            'etc/init.d/qmodem_network': '',
+            'usr/share/qmodem/modem_dial.sh': dial_text,
+            'usr/share/qmodem/vendor/fibocom.sh': fibocom_text,
+        }
+        for rel, content in files.items():
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(content)
+
+    def test_missing_qmodem_fails_before_preparing_the_image(self):
+        module = self._load_prepare()
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(ValueError, 'installed QModem modem support table'):
                 module.prepare(Path(directory))
+
+    def test_unpatched_qmodem_fm350_scripts_are_rejected(self):
+        module = self._load_prepare()
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            self._populate_root(base, 'AT+CGDCONT=0,"IPV4V6",""\n', 'echo "17,6,3,$bands_str"\n')
+            with self.assertRaisesRegex(ValueError, 'FM350-GL APN/CGAUTH fix'):
+                module.verify_qmodem(base)
+            self._populate_root(
+                base,
+                '46003|46005|46011) apn="ctnet" ;;\nAT+CGAUTH=$pdp_index,0\n',
+                'echo "17,6,6,$bands_str"\n',
+            )
+            with self.assertRaisesRegex(ValueError, 'FM350-GL GTACT fix'):
+                module.verify_qmodem(base)
+            self._populate_root(
+                base,
+                '46003|46005|46011) apn="ctnet" ;;\nAT+CGAUTH=$pdp_index,0\n',
+                'echo "17,6,3,$bands_str"\n',
+            )
+            module.verify_qmodem(base)
 
 
 if __name__ == '__main__':

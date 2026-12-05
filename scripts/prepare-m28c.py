@@ -16,7 +16,8 @@ def verify_qmodem(builder):
     table = tables[0]
     root = table.parents[3]
     for name in ('usr/share/luci/menu.d/luci-app-qmodem-next.json', 'etc/config/qmodem', 'usr/bin/modem_scand',
-                 'etc/init.d/qmodem_init', 'etc/init.d/qmodem_network'):
+                 'etc/init.d/qmodem_init', 'etc/init.d/qmodem_network',
+                 'usr/share/qmodem/modem_dial.sh', 'usr/share/qmodem/vendor/fibocom.sh'):
         if not (root / name).is_file():
             raise ValueError(f'Missing QModem component: {name}')
     support = json.loads(table.read_text())['modem_support']
@@ -25,6 +26,12 @@ def verify_qmodem(builder):
     if ('rndis' not in modem['modes'] or modem['pdp_index'] != '0' or
             '0e8d' not in ids['vendor_id'] or not {'7126', '7127'} <= set(ids['product_id'])):
         raise ValueError('QModem FM350-GL USB support differs from the expected RNDIS profile')
+    dial = (root / 'usr/share/qmodem/modem_dial.sh').read_text()
+    if 'AT+CGAUTH=$pdp_index,0' not in dial or '46003|46005|46011) apn="ctnet"' not in dial:
+        raise ValueError('QModem modem_dial.sh is missing the FM350-GL APN/CGAUTH fix')
+    fibocom = (root / 'usr/share/qmodem/vendor/fibocom.sh').read_text()
+    if 'echo "17,6,6,$bands_str"' in fibocom or 'echo "17,6,3,$bands_str"' not in fibocom:
+        raise ValueError('QModem vendor/fibocom.sh is missing the FM350-GL GTACT fix')
 
 
 def prepare(builder):
